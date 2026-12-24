@@ -16,7 +16,6 @@ from app.models.user import User
 from app.models.patient import Patient
 from app.models.report import LaboratoryReport
 from app.models.extraction_result import ExtractionResult
-from app.core.security import hash_password
 from sqlalchemy import select
 
 SYNTHETIC_DATASET = [
@@ -263,6 +262,11 @@ SYNTHETIC_DATASET = [
 ]
 
 async def seed_data():
+    """Seed synthetic patient histories under an explicitly provisioned staff user."""
+    owner_email = os.environ.get("SEED_OWNER_EMAIL", "").strip().lower()
+    if not owner_email:
+        raise SystemExit("Set SEED_OWNER_EMAIL to an existing provisioned staff account.")
+
     print("Beginning synthetic dataset population...")
     from app.database.base import Base
     from app.database.session import engine
@@ -270,67 +274,62 @@ async def seed_data():
         await conn.run_sync(Base.metadata.create_all)
 
     async with AsyncSessionLocal() as session:
-        # Check if already seeded
-        q = select(User).where(User.email == "demo@healthrisk.ai")
-        existing_user = (await session.execute(q)).scalar_one_or_none()
-        if existing_user:
-            print("Demo user already exists. Database already populated.")
+        owner = (
+            await session.execute(select(User).where(User.email == owner_email))
+        ).scalar_one_or_none()
+        if owner is None or owner.role not in ("clinician", "researcher", "admin"):
+            raise SystemExit("SEED_OWNER_EMAIL must belong to an existing authorized staff account.")
+
+        already_seeded = (
+            await session.execute(
+                select(Patient).where(Patient.patient_code == "SYN-PAT-001")
+            )
+        ).scalar_one_or_none()
+        if already_seeded:
+            print("Synthetic cohort already exists. No changes made.")
             return
 
-        # 1. Create Default Practitioner / Demo Account
-        demo_user = User(
-            email="demo@healthrisk.ai",
-            password_hash=hash_password("Demo@12345"),
-            full_name="Dr. Alex Rivera (Clinical Researcher)",
-            role="clinician"
-        )
-        session.add(demo_user)
-        await session.flush()
-        print(f"Created researcher account: {demo_user.email}")
-
-        # 2. Populate patients and historical panels
         for item in SYNTHETIC_DATASET:
-            pat = Patient(
-                user_id=demo_user.id,
+            patient = Patient(
+                user_id=owner.id,
                 patient_code=item["code"],
                 date_of_birth=item["dob"],
                 sex=item["sex"]
             )
-            session.add(pat)
+            session.add(patient)
             await session.flush()
 
-            for rep_data in item["reports"]:
-                rep = LaboratoryReport(
-                    patient_id=pat.id,
-                    filename=f"{item['code']}_{rep_data['date']}.pdf",
-                    original_filename=f"LabReport_{rep_data['date']}.pdf",
-                    file_path=f"uploads/{item['code']}_{rep_data['date']}.pdf",
+            for report_data in item["reports"]:
+                report = LaboratoryReport(
+                    patient_id=patient.id,
+                    filename=f"{item['code']}_{report_data['date']}.pdf",
+                    original_filename=f"LabReport_{report_data['date']}.pdf",
+                    file_path=f"uploads/{item['code']}_{report_data['date']}.pdf",
                     file_type="pdf",
                     file_size_bytes=42500,
-                    report_date=rep_data["date"],
-                    lab_name=rep_data["lab"],
+                    report_date=report_data["date"],
+                    lab_name=report_data["lab"],
                     processing_status="ANALYZED",
                     extraction_method="PDF_TEXT_PLUMBER"
                 )
-                session.add(rep)
+                session.add(report)
                 await session.flush()
 
-                for bm_name, (val, unit) in rep_data["data"].items():
-                    ext = ExtractionResult(
-                        report_id=rep.id,
-                        biomarker_name_raw=bm_name,
-                        biomarker_name_canonical=bm_name,
-                        numeric_value=val,
+                for biomarker_name, (value, unit) in report_data["data"].items():
+                    session.add(ExtractionResult(
+                        report_id=report.id,
+                        biomarker_name_raw=biomarker_name,
+                        biomarker_name_canonical=biomarker_name,
+                        numeric_value=value,
                         unit=unit,
                         confidence_score=0.96,
                         is_corrected=False,
                         source_location="table 1",
                         extraction_status="EXTRACTED"
-                    )
-                    session.add(ext)
+                    ))
 
         await session.commit()
-        print("Successfully seeded 10 patient trajectories with historical lab panels!")
+        print(f"Successfully seeded synthetic patient histories for {owner.email}." )
 
 if __name__ == "__main__":
     asyncio.run(seed_data())
