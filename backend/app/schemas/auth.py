@@ -2,7 +2,8 @@
 import uuid
 from datetime import date, datetime
 from typing import Optional
-from pydantic import BaseModel, Field, ConfigDict
+
+from pydantic import BaseModel, Field, ConfigDict, field_validator
 
 
 class UserRegister(BaseModel):
@@ -11,6 +12,13 @@ class UserRegister(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=255)
     date_of_birth: Optional[date] = None
     sex: Optional[str] = None
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_bytes(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("Password must not exceed 72 UTF-8 bytes.")
+        return value
 
 
 class UserLogin(BaseModel):
