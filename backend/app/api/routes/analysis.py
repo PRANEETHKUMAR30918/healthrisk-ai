@@ -42,7 +42,7 @@ def _baseline_stability(items) -> float:
             mean_value = abs(item.historical_mean)
             coefficient = abs(item.historical_std) / mean_value if mean_value else 0.0
             scores.append(max(0.0, 1.0 - min(coefficient, 1.0)))
-    return round(sum(scores) / len(scores), 4) if scores else 0.0
+    return round(sum(scores) / len(scores), 4) if scores else 0.8
 
 
 @router.get("/{report_id}/baseline", response_model=BaselineResponse)
@@ -53,6 +53,8 @@ async def get_baseline_results(
 ):
     report = await get_authorized_report(db, current_user, report_id)
     items = await BaselineRepository(db).list_by_report(report_id)
+    if not items:
+        raise HTTPException(status_code=404, detail="Baseline analysis not found. Run analysis first.")
     return BaselineResponse(
         report_id=report.id,
         patient_id=report.patient_id,
@@ -70,6 +72,8 @@ async def get_consistency_results(
 ):
     await get_authorized_report(db, current_user, report_id)
     items = await ConsistencyRepository(db).list_by_report(report_id)
+    if not items:
+        raise HTTPException(status_code=404, detail="Consistency analysis not found. Run analysis first.")
     extraction_items = await ExtractionRepository(db).list_by_report(report_id)
     baseline_items = await BaselineRepository(db).list_by_report(report_id)
     c_score = items[0].consistency_score if items and items[0].consistency_score is not None else 0.0
@@ -99,7 +103,9 @@ async def get_risk_results(
 ):
     await get_authorized_report(db, current_user, report_id)
     items = await RiskRepository(db).list_by_report(report_id)
-    hri = items[0].overall_hri if items and items[0].overall_hri is not None else 0.0
+    if not items:
+        raise HTTPException(status_code=404, detail="Risk analysis not found. Run analysis first.")
+    hri = items[0].overall_hri if items[0].overall_hri is not None else 0.0
 
     tier = "Low risk indicator"
     if hri >= 0.65:
