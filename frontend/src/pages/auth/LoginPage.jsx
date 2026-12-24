@@ -37,7 +37,7 @@ export const LoginPage = () => {
     setLoading(true); setError(null)
     try {
       const data = await authService.login(email, password)
-      const role = data.role || 'clinician'
+      const role = data.role || 'patient'
       setAuth(data.access_token, {
         id: data.user_id || 'user',
         email: data.email || email,
@@ -61,7 +61,7 @@ export const LoginPage = () => {
     e.preventDefault()
     setLoading(true); setError(null)
     if (password !== confirmPassword) { setError('Passwords do not match.'); setLoading(false); return }
-    if (password.length < 4) { setError('Password must be at least 4 characters.'); setLoading(false); return }
+    if (password.length < 12) { setError('Password must be at least 12 characters.'); setLoading(false); return }
     if (!fullName.trim()) { setError('Please enter your full name.'); setLoading(false); return }
     try {
       await authService.registerPatient(email, password, fullName, dob || null, sex || 'M')
@@ -263,21 +263,6 @@ export const LoginPage = () => {
                     : <>Sign In <ArrowRight className="w-4 h-4" /></>}
                 </button>
 
-                {/* Divider */}
-                <div className="flex items-center gap-3 py-1">
-                  <div className="flex-1 h-px bg-slate-100" />
-                  <span className="text-[11px] text-slate-400 font-medium">Quick Access</span>
-                  <div className="flex-1 h-px bg-slate-100" />
-                </div>
-
-                {/* Doctor quick login */}
-                <button type="button"
-                  onClick={() => { setEmail('doctor'); setPassword('doctor') }}
-                  className="w-full py-2.5 rounded-xl text-xs font-semibold border-2 border-teal-100 bg-teal-50 text-teal-700 hover:bg-teal-100 hover:border-teal-200 transition-all flex items-center justify-center gap-2">
-                  <Stethoscope className="w-3.5 h-3.5" />
-                  Doctor Login &nbsp;·&nbsp; username: doctor &nbsp;/&nbsp; password: doctor
-                </button>
-
                 <p className="text-center text-xs text-slate-400 pt-1">
                   New patient?{' '}
                   <button type="button" onClick={() => { setMode('register-patient'); resetForm() }}
@@ -331,7 +316,7 @@ export const LoginPage = () => {
                 <div className="relative">
                   <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
                   <input type={showPassword ? 'text' : 'password'} required value={password} onChange={e => setPassword(e.target.value)}
-                    placeholder="Password (min 4 chars)" className={inputClass} />
+                    placeholder="Password (min 12 characters)" className={inputClass} />
                   <button type="button" onClick={() => setShowPassword(v => !v)}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-teal-600 transition-colors">
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
