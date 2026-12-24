@@ -2,14 +2,16 @@
 import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.dependencies import get_db, get_current_active_user
+from app.core.authorization import get_authorized_report
 from app.models.user import User
 from app.services.extraction_service import ExtractionService
-from app.repositories.report_repository import ReportRepository
 from app.repositories.extraction_repository import ExtractionRepository
 from app.schemas.extraction import ExtractionReviewResponse, ExtractedBiomarkerItem, BiomarkerCorrectionRequest
 
 router = APIRouter()
+
 
 @router.post("/{report_id}/extract")
 async def trigger_extraction(
@@ -17,8 +19,10 @@ async def trigger_extraction(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ):
+    await get_authorized_report(db, current_user, report_id)
     service = ExtractionService(db)
     return await service.execute_extraction(report_id)
+
 
 @router.get("/{report_id}/extraction", response_model=ExtractionReviewResponse)
 async def get_extraction_results(
@@ -26,13 +30,8 @@ async def get_extraction_results(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ):
-    rep_repo = ReportRepository(db)
+    report = await get_authorized_report(db, current_user, report_id)
     ext_repo = ExtractionRepository(db)
-
-    report = await rep_repo.get_by_id(report_id)
-    if not report:
-        raise HTTPException(status_code=404, detail="Report not found.")
-
     items = await ext_repo.list_by_report(report_id)
     avg_c = (sum(i.confidence_score for i in items) / len(items)) if items else 0.0
 
@@ -44,6 +43,7 @@ async def get_extraction_results(
         biomarkers=[ExtractedBiomarkerItem.model_validate(i) for i in items]
     )
 
+
 @router.put("/{report_id}/extraction/{biomarker_id}", response_model=ExtractedBiomarkerItem)
 async def correct_biomarker_value(
     report_id: uuid.UUID,
@@ -52,7 +52,12 @@ async def correct_biomarker_value(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ):
+    await get_authorized_report(db, current_user, report_id)
     ext_repo = ExtractionRepository(db)
+    existing = await ext_repo.get_by_id(biomarker_id)
+    if not existing or existing.report_id != report_id:
+        raise HTTPException(status_code=404, detail="Biomarker result not found.")
+
     corrected = await ext_repo.apply_correction(
         item_id=biomarker_id,
         user_id=current_user.id,
