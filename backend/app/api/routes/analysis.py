@@ -16,6 +16,7 @@ from app.repositories.consistency_repository import ConsistencyRepository
 from app.repositories.risk_repository import RiskRepository
 from app.repositories.extraction_repository import ExtractionRepository
 from app.core.logging import get_logger
+from app.utils.math_utils import safe_mean, safe_std
 from app.schemas.baseline import BaselineResponse, BaselineResultItem
 from app.schemas.consistency import ConsistencyResponse, ConsistencyRuleResultItem
 from app.schemas.risk import RiskResponse, RiskCategoryResultItem, ContributingFactorItem
@@ -35,14 +36,27 @@ async def run_full_analysis(
     return await AnalysisService(db).run_analysis(report_id)
 
 
-def _baseline_stability(items) -> float:
+async def _baseline_stability(
+    db: AsyncSession,
+    patient_id: uuid.UUID,
+    report_id: uuid.UUID,
+    items,
+) -> float:
+    """Recompute the same historical stability measure used by the baseline engine."""
+    extraction_repo = ExtractionRepository(db)
     scores = []
     for item in items:
-        if item.sample_count >= 2 and item.historical_mean is not None and item.historical_std is not None:
-            mean_value = abs(item.historical_mean)
-            coefficient = abs(item.historical_std) / mean_value if mean_value else 0.0
+        values = await extraction_repo.get_historical_values(
+            patient_id=patient_id,
+            canonical_name=item.biomarker_name,
+            exclude_report_id=report_id,
+        )
+        if len(values) >= 2:
+            mean_value = safe_mean(values)
+            standard_deviation = safe_std(values)
+            coefficient = standard_deviation / mean_value if mean_value != 0 else 0.0
             scores.append(max(0.0, 1.0 - min(coefficient, 1.0)))
-    return round(sum(scores) / len(scores), 4) if scores else 0.8
+    return round(safe_mean(scores), 4) if scores else 0.8
 
 
 @router.get("/{report_id}/baseline", response_model=BaselineResponse)
@@ -59,7 +73,7 @@ async def get_baseline_results(
         report_id=report.id,
         patient_id=report.patient_id,
         results=[BaselineResultItem.model_validate(i) for i in items],
-        overall_stability=_baseline_stability(items),
+        overall_stability=await _baseline_stability(db, report.patient_id, report_id, items),
         timestamp=datetime.now(timezone.utc)
     )
 
@@ -70,7 +84,7 @@ async def get_consistency_results(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ):
-    await get_authorized_report(db, current_user, report_id)
+    report = await get_authorized_report(db, current_user, report_id)
     items = await ConsistencyRepository(db).list_by_report(report_id)
     if not items:
         raise HTTPException(status_code=404, detail="Consistency analysis not found. Run analysis first.")
@@ -81,6 +95,7 @@ async def get_consistency_results(
     confidences = [
         item.confidence_score for item in extraction_items
         if item.confidence_score is not None
+        and (item.corrected_value if item.is_corrected and item.corrected_value is not None else item.numeric_value) is not None
     ]
     average_confidence = sum(confidences) / len(confidences) if confidences else 0.0
 
@@ -89,7 +104,7 @@ async def get_consistency_results(
         consistency_score=c_score,
         reliability_score=r_score,
         avg_extraction_confidence=round(average_confidence, 4),
-        baseline_stability=_baseline_stability(baseline_items),
+        baseline_stability=await _baseline_stability(db, report.patient_id, report_id, baseline_items),
         rule_results=[ConsistencyRuleResultItem.model_validate(i) for i in items],
         disclaimer="Consistency results are automated cross-checks. Not a medical diagnosis."
     )
