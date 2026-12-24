@@ -57,7 +57,12 @@ class AnalysisService:
                 units_map[canonical] = e.corrected_unit or e.unit or ""
                 confidences.append(e.confidence_score)
 
-        avg_conf = (sum(confidences) / len(confidences)) if confidences else 1.0
+        avg_conf = (sum(confidences) / len(confidences)) if confidences else 0.0
+        if not current_values:
+            raise HTTPException(
+                status_code=400,
+                detail="No usable numeric biomarkers were extracted; analysis cannot produce a valid risk score."
+            )
 
         # ENGINE 1: BASELINE
         baseline_inputs = []
