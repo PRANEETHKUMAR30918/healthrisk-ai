@@ -26,7 +26,7 @@ class AuthService:
         self.audit_repo = AuditRepository(db)
 
     async def register(self, payload: UserRegister, ip: str = None) -> UserResponse:
-        # Determine canonical email: if username-style, append default domain
+        """Create a patient account; privileged roles require trusted provisioning."""
         raw_email = payload.email.strip()
         if _is_email(raw_email):
             canonical_email = raw_email.lower()
@@ -41,8 +41,8 @@ class AuthService:
             )
 
         pw_hash = hash_password(payload.password)
-        allowed_roles = ("clinician", "researcher", "admin", "patient")
-        role = payload.role if payload.role in allowed_roles else "clinician"
+        # Never accept a role from an unauthenticated registration request.
+        role = "patient"
 
         user = await self.user_repo.create(
             email=canonical_email,
@@ -51,24 +51,20 @@ class AuthService:
             role=role
         )
 
-        patient_id: Optional[uuid.UUID] = None
-
-        # Auto-create Patient record for patient registrations
-        if role == "patient":
-            dob: Optional[date] = payload.date_of_birth
-            sex: Optional[str] = payload.sex
-            if sex:
-                sex = sex.upper()
-                if sex not in ("M", "F", "OTHER"):
-                    sex = None
-            patient_code = payload.full_name.strip()
-            patient = await self.patient_repo.create(
-                user_id=user.id,
-                patient_code=patient_code,
-                date_of_birth=dob,
-                sex=sex
-            )
-            patient_id = patient.id
+        dob: Optional[date] = payload.date_of_birth
+        sex: Optional[str] = payload.sex
+        if sex:
+            sex = sex.upper()
+            if sex not in ("M", "F", "OTHER"):
+                sex = None
+        patient_code = f"PAT-{user.id.hex[:12].upper()}"
+        patient = await self.patient_repo.create(
+            user_id=user.id,
+            patient_code=patient_code,
+            date_of_birth=dob,
+            sex=sex
+        )
+        patient_id = patient.id
 
         await self.audit_repo.log(
             action="USER_REGISTER",
@@ -78,7 +74,6 @@ class AuthService:
             ip_address=ip
         )
 
-        # Build response manually since UserResponse expects patient_id
         return UserResponse(
             id=user.id,
             email=user.email,
@@ -92,14 +87,11 @@ class AuthService:
     async def login(self, payload: UserLogin, ip: str = None) -> Token:
         raw_input = payload.email.strip()
 
-        # Support username-only login (e.g. "doctor")
         if _is_email(raw_input):
             user = await self.user_repo.get_by_email(raw_input.lower())
         else:
-            # Try as username-style by appending @healthrisk.ai
             canonical = f"{raw_input.lower()}@healthrisk.ai"
             user = await self.user_repo.get_by_email(canonical)
-            # Also try original string (edge case)
             if not user:
                 user = await self.user_repo.get_by_email(raw_input.lower())
 
@@ -117,7 +109,6 @@ class AuthService:
         if not user.is_active:
             raise HTTPException(status_code=403, detail="Account is disabled.")
 
-        # Look up linked patient_id (if this user is a patient)
         patient_id: Optional[uuid.UUID] = None
         if user.role == "patient":
             stmt = select(Patient).where(Patient.user_id == user.id).limit(1)
