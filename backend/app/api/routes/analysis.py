@@ -1,27 +1,29 @@
 """Analysis engine execution and results endpoints."""
 import uuid
 from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+
 from app.core.dependencies import get_db, get_current_active_user
+from app.core.authorization import get_authorized_report
 from app.models.user import User
 from app.models.health_summary import HealthSummary
 from app.services.analysis_service import AnalysisService
 from app.repositories.baseline_repository import BaselineRepository
 from app.repositories.consistency_repository import ConsistencyRepository
 from app.repositories.risk_repository import RiskRepository
-from app.repositories.report_repository import ReportRepository
 from app.repositories.extraction_repository import ExtractionRepository
 from app.core.logging import get_logger
-
-logger = get_logger(__name__)
 from app.schemas.baseline import BaselineResponse, BaselineResultItem
 from app.schemas.consistency import ConsistencyResponse, ConsistencyRuleResultItem
 from app.schemas.risk import RiskResponse, RiskCategoryResultItem, ContributingFactorItem
 from app.schemas.summary import HealthSummaryResponse, SummarySectionItem
 
+logger = get_logger(__name__)
 router = APIRouter()
+
 
 @router.post("/{report_id}/analyze")
 async def run_full_analysis(
@@ -29,8 +31,9 @@ async def run_full_analysis(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ):
-    service = AnalysisService(db)
-    return await service.run_analysis(report_id)
+    await get_authorized_report(db, current_user, report_id)
+    return await AnalysisService(db).run_analysis(report_id)
+
 
 @router.get("/{report_id}/baseline", response_model=BaselineResponse)
 async def get_baseline_results(
@@ -38,20 +41,16 @@ async def get_baseline_results(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ):
-    rep_repo = ReportRepository(db)
-    base_repo = BaselineRepository(db)
-    report = await rep_repo.get_by_id(report_id)
-    if not report:
-        raise HTTPException(status_code=404, detail="Report not found.")
-
-    items = await base_repo.list_by_report(report_id)
+    report = await get_authorized_report(db, current_user, report_id)
+    items = await BaselineRepository(db).list_by_report(report_id)
     return BaselineResponse(
         report_id=report.id,
         patient_id=report.patient_id,
         results=[BaselineResultItem.model_validate(i) for i in items],
-        overall_stability=0.85,
+        overall_stability=0.0,
         timestamp=datetime.now(timezone.utc)
     )
+
 
 @router.get("/{report_id}/consistency", response_model=ConsistencyResponse)
 async def get_consistency_results(
@@ -59,20 +58,21 @@ async def get_consistency_results(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ):
-    repo = ConsistencyRepository(db)
-    items = await repo.list_by_report(report_id)
-    c_score = items[0].consistency_score if items and items[0].consistency_score is not None else 1.0
-    r_score = items[0].reliability_score if items and items[0].reliability_score is not None else 0.85
+    await get_authorized_report(db, current_user, report_id)
+    items = await ConsistencyRepository(db).list_by_report(report_id)
+    c_score = items[0].consistency_score if items and items[0].consistency_score is not None else 0.0
+    r_score = items[0].reliability_score if items and items[0].reliability_score is not None else 0.0
 
     return ConsistencyResponse(
         report_id=report_id,
         consistency_score=c_score,
         reliability_score=r_score,
-        avg_extraction_confidence=0.92,
-        baseline_stability=0.85,
+        avg_extraction_confidence=0.0,
+        baseline_stability=0.0,
         rule_results=[ConsistencyRuleResultItem.model_validate(i) for i in items],
         disclaimer="Consistency results are automated cross-checks. Not a medical diagnosis."
     )
+
 
 @router.get("/{report_id}/risk", response_model=RiskResponse)
 async def get_risk_results(
@@ -80,27 +80,30 @@ async def get_risk_results(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ):
-    repo = RiskRepository(db)
-    items = await repo.list_by_report(report_id)
+    await get_authorized_report(db, current_user, report_id)
+    items = await RiskRepository(db).list_by_report(report_id)
     hri = items[0].overall_hri if items and items[0].overall_hri is not None else 0.0
 
     tier = "Low risk indicator"
-    if hri >= 0.65: tier = "Elevated risk indicator — clinical review recommended"
-    elif hri >= 0.40: tier = "Moderate risk indicator — consider consultation"
-    elif hri >= 0.20: tier = "Mild risk indicator — monitoring recommended"
+    if hri >= 0.65:
+        tier = "Elevated risk indicator — clinical review recommended"
+    elif hri >= 0.40:
+        tier = "Moderate risk indicator — consider consultation"
+    elif hri >= 0.20:
+        tier = "Mild risk indicator — monitoring recommended"
 
     cat_items = []
-    for i in items:
-        factors = [ContributingFactorItem(**f) for f in i.contributing_factors_json]
+    for item in items:
+        factors = [ContributingFactorItem(**factor) for factor in item.contributing_factors_json]
         cat_items.append(RiskCategoryResultItem(
-            risk_category_id=i.risk_category_id,
-            risk_category_name=i.risk_category_name,
-            normalized_score=i.normalized_score,
-            severity_weight=i.severity_weight,
-            severity_weighted_score=i.severity_weighted_score,
-            is_flagged=i.is_flagged,
+            risk_category_id=item.risk_category_id,
+            risk_category_name=item.risk_category_name,
+            normalized_score=item.normalized_score,
+            severity_weight=item.severity_weight,
+            severity_weighted_score=item.severity_weighted_score,
+            is_flagged=item.is_flagged,
             contributing_factors=factors,
-            explanation=i.explanation
+            explanation=item.explanation
         ))
 
     return RiskResponse(
@@ -111,32 +114,32 @@ async def get_risk_results(
         disclaimer="Decision-support risk indicator. Not a clinical diagnosis."
     )
 
+
 @router.get("/{report_id}/summary", response_model=HealthSummaryResponse)
 async def get_health_summary(
     report_id: uuid.UUID,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ):
+    await get_authorized_report(db, current_user, report_id)
     stmt = select(HealthSummary).where(HealthSummary.report_id == report_id)
     res = await db.execute(stmt)
     summary = res.scalar_one_or_none()
     if not summary:
-        # Check if report has extracted biomarkers; if so, generate analysis on demand
         ext_repo = ExtractionRepository(db)
         extractions = await ext_repo.list_by_report(report_id)
         if extractions:
             try:
-                service = AnalysisService(db)
-                await service.run_analysis(report_id)
+                await AnalysisService(db).run_analysis(report_id)
                 res = await db.execute(stmt)
                 summary = res.scalar_one_or_none()
-            except Exception as e:
-                logger.error(f"Auto-analysis failed for report {report_id}: {e}")
+            except Exception as exc:
+                logger.error("Auto-analysis failed for report %s: %s", report_id, exc)
 
         if not summary:
             raise HTTPException(status_code=404, detail="Health summary not found. Please run analysis first.")
 
-    sections = [SummarySectionItem(**s) for s in summary.summary_sections_json]
+    sections = [SummarySectionItem(**section) for section in summary.summary_sections_json]
     return HealthSummaryResponse(
         report_id=summary.report_id,
         overall_risk_index=summary.overall_risk_index,
