@@ -1,10 +1,29 @@
-"""Legacy startup seeding is intentionally disabled.
+"""Disable legacy shared demonstration accounts during application startup."""
+import logging
 
-Clinician and administrator accounts must be provisioned by an operator through
-a trusted, authenticated process. Never create a shared default account.
-"""
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.user import User
+
+logger = logging.getLogger(__name__)
+
+LEGACY_SHARED_ACCOUNTS = (
+    "doctor@healthrisk.ai",
+    "demo@healthrisk.ai",
+)
 
 
-async def seed_doctor_account(db) -> None:
-    """Compatibility no-op; default clinician seeding is disabled."""
-    return None
+async def disable_legacy_default_accounts(db: AsyncSession) -> None:
+    """Deactivate accounts created by historical hard-coded demo credentials."""
+    result = await db.execute(
+        update(User)
+        .where(User.email.in_(LEGACY_SHARED_ACCOUNTS), User.is_active.is_(True))
+        .values(is_active=False)
+    )
+    await db.commit()
+    if result.rowcount:
+        logger.warning(
+            "Disabled %s legacy shared demonstration account(s).",
+            result.rowcount,
+        )
