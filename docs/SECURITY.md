@@ -1,15 +1,36 @@
 # Security Architecture & Data Privacy
 
-## Authentication & Authorization
-- **JWT Tokens**: Signed using HMAC-SHA256 (`HS256`) with secret keys configurable via environment variables.
-- **Password Storage**: Passwords hashed using bcrypt with adaptive salt generation (`passlib`).
-- **Role-Based Access**: Role field included in JWT token claims; endpoints protected by dependency injection guards.
+## Authentication and account provisioning
 
-## Input Validation & Sanitization
-- **Strict Typing**: All request payloads strictly validated through Pydantic v2 schemas.
-- **Upload Safety**: File size limits enforced (default 20MB); allowed extension whitelist (`.pdf`, `.png`, `.jpg`, `.jpeg`). Files saved with UUID-based randomized filenames to prevent directory traversal attacks.
+- JWT access tokens are signed with the configured HMAC algorithm.
+- Passwords are hashed with bcrypt. Registration requires at least 12 characters and rejects passwords exceeding bcrypt's 72-byte input limit.
+- Public self-service registration always creates a `patient` account. A request cannot choose its own role.
+- `clinician`, `researcher`, and `admin` accounts must be provisioned by an operator using `backend/scripts/provision_staff_user.py`. No shared/default clinician credentials are seeded at application startup.
+- Disabled accounts are rejected during authentication.
 
-## Sensitive Data & Auditing
-- **De-Identification**: Synthetic patient IDs and codes used throughout. No direct patient identifying numbers required.
-- **Audit Logs**: Authentication events, file uploads, manual extractions corrections, and engine evaluations recorded in `audit_logs` with timestamps, action identifiers, and status codes.
-- **Safe Logging**: `structlog` configured to avoid logging sensitive health document contents or authentication credentials.
+## Authorization
+
+- Patient accounts can access only patient records linked to their own user ID.
+- Report upload, listing, retrieval, extraction, correction, analysis, baseline, consistency, risk, summary, dashboard, and biomarker-trend operations enforce patient-level scoping.
+- Only trusted staff roles can create or delete patient records or access the clinical multi-patient view.
+- Client-side role checks are not treated as an authorization boundary; the API performs the checks.
+
+## Upload safety
+
+- Uploads are streamed in bounded chunks rather than loaded fully into memory.
+- The configured maximum file size is enforced while streaming.
+- The declared extension must be supported and the leading file signature must match PDF, PNG, or JPEG content.
+- Files are stored with generated names. Temporary partial files are removed on validation or persistence failures.
+
+## Deployment configuration
+
+- Set `ENVIRONMENT=production`, a unique `SECRET_KEY` of at least 32 characters, `DEBUG=false`, and explicit non-wildcard CORS origins.
+- Production startup rejects missing/weak signing keys and wildcard CORS.
+- Docker Compose requires explicit `SECRET_KEY` and `POSTGRES_PASSWORD`; no predictable fallback database or JWT secrets are supplied.
+- Never commit `.env`, real patient records, uploaded reports, or production credentials.
+
+## Sensitive data and audit
+
+- Authentication and correction events are recorded through the audit repository.
+- Avoid logging report contents, passwords, access tokens, or unnecessary personal health information.
+- Synthetic data should be used for demonstrations and tests. Real patient data requires a separate privacy, consent, retention, and regulatory review.
