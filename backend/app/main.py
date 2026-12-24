@@ -6,12 +6,16 @@ from app.core.config import settings
 from app.core.logging import configure_logging
 from app.utils.file_utils import ensure_directory
 from app.api.routes import auth, patients, reports, extraction, analysis, dashboard
+from app.database.session import AsyncSessionLocal
+from app.core.seed_doctor import disable_legacy_default_accounts
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     configure_logging(settings.LOG_LEVEL)
     ensure_directory(settings.UPLOAD_DIR)
+    async with AsyncSessionLocal() as db:
+        await disable_legacy_default_accounts(db)
     yield
 
 
