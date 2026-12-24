@@ -31,6 +31,7 @@
 
 ## Sensitive data and audit
 
-- Authentication and correction events are recorded through the audit repository.
+- Registration and login events are recorded through the audit repository. Manual extraction corrections store the correcting user ID on the corrected result.
+- Upload and analysis audit coverage should be expanded before production use.
 - Avoid logging report contents, passwords, access tokens, or unnecessary personal health information.
 - Synthetic data should be used for demonstrations and tests. Real patient data requires a separate privacy, consent, retention, and regulatory review.
