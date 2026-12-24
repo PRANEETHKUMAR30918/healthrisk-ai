@@ -21,7 +21,7 @@ class MultiTestRiskEngine:
 
         evaluated_category_ids = {
             category.id for category in self.rule_loader.categories
-            if any(feature.biomarker in biomarker_values for feature in category.features)
+            if any(biomarker_values.get(feature.biomarker) is not None for feature in category.features)
         }
 
         for category in self.rule_loader.categories:
@@ -52,7 +52,7 @@ class MultiTestRiskEngine:
     ) -> RiskCategoryResult:
         factors = []
         disease_score = 0.0
-        measured_features = [feature for feature in cat.features if feature.biomarker in values]
+        measured_features = [feature for feature in cat.features if values.get(feature.biomarker) is not None]
         max_possible_score = sum(feature.weight for feature in measured_features)
 
         for feature in cat.features:
