@@ -5,7 +5,8 @@
 - JWT access tokens are signed with the configured HMAC algorithm.
 - Passwords are hashed with bcrypt. Registration requires at least 12 characters and rejects passwords exceeding bcrypt's 72-byte input limit.
 - Public self-service registration always creates a `patient` account. A request cannot choose its own role.
-- `clinician`, `researcher`, and `admin` accounts must be provisioned by an operator using `backend/scripts/provision_staff_user.py`. No shared/default clinician credentials are seeded at application startup.
+- `clinician`, `researcher`, and `admin` accounts must be provisioned by an operator using `backend/scripts/provision_staff_user.py`. No shared/default clinician credentials are seeded at application startup. Previously created `doctor@healthrisk.ai` and `demo@healthrisk.ai` accounts are deactivated at startup.
+- Operators must review any other privileged accounts created before this change; their original registration path may have allowed self-selected roles.
 - Disabled accounts are rejected during authentication.
 
 ## Authorization
