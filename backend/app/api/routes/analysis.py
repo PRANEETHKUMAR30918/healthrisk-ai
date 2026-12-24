@@ -35,6 +35,16 @@ async def run_full_analysis(
     return await AnalysisService(db).run_analysis(report_id)
 
 
+def _baseline_stability(items) -> float:
+    scores = []
+    for item in items:
+        if item.sample_count >= 2 and item.historical_mean is not None and item.historical_std is not None:
+            mean_value = abs(item.historical_mean)
+            coefficient = abs(item.historical_std) / mean_value if mean_value else 0.0
+            scores.append(max(0.0, 1.0 - min(coefficient, 1.0)))
+    return round(sum(scores) / len(scores), 4) if scores else 0.0
+
+
 @router.get("/{report_id}/baseline", response_model=BaselineResponse)
 async def get_baseline_results(
     report_id: uuid.UUID,
@@ -47,7 +57,7 @@ async def get_baseline_results(
         report_id=report.id,
         patient_id=report.patient_id,
         results=[BaselineResultItem.model_validate(i) for i in items],
-        overall_stability=0.0,
+        overall_stability=_baseline_stability(items),
         timestamp=datetime.now(timezone.utc)
     )
 
@@ -60,15 +70,22 @@ async def get_consistency_results(
 ):
     await get_authorized_report(db, current_user, report_id)
     items = await ConsistencyRepository(db).list_by_report(report_id)
+    extraction_items = await ExtractionRepository(db).list_by_report(report_id)
+    baseline_items = await BaselineRepository(db).list_by_report(report_id)
     c_score = items[0].consistency_score if items and items[0].consistency_score is not None else 0.0
     r_score = items[0].reliability_score if items and items[0].reliability_score is not None else 0.0
+    confidences = [
+        item.confidence_score for item in extraction_items
+        if item.confidence_score is not None
+    ]
+    average_confidence = sum(confidences) / len(confidences) if confidences else 0.0
 
     return ConsistencyResponse(
         report_id=report_id,
         consistency_score=c_score,
         reliability_score=r_score,
-        avg_extraction_confidence=0.0,
-        baseline_stability=0.0,
+        avg_extraction_confidence=round(average_confidence, 4),
+        baseline_stability=_baseline_stability(baseline_items),
         rule_results=[ConsistencyRuleResultItem.model_validate(i) for i in items],
         disclaimer="Consistency results are automated cross-checks. Not a medical diagnosis."
     )
