@@ -56,3 +56,14 @@ def test_unmeasured_categories_do_not_contribute_to_hri(engine):
     )
     metabolic = next(c for c in out.risk_category_results if c.risk_category_id == "METABOLIC_RISK")
     assert out.overall_health_risk_index == metabolic.normalized_score
+
+
+def test_explicit_null_values_are_treated_as_missing(engine):
+    out = engine.analyze(
+        {"Fasting Blood Glucose": None},
+        {"Fasting Blood Glucose": True},
+    )
+    metabolic = next(c for c in out.risk_category_results if c.risk_category_id == "METABOLIC_RISK")
+    assert metabolic.normalized_score == 0.0
+    assert metabolic.is_flagged is False
+    assert "Insufficient measured parameters" in metabolic.explanation
