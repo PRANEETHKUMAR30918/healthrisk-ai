@@ -1,171 +1,106 @@
-# 🏥 HealthRisk AI — Clinical Intelligence Platform
+# HealthRisk AI — Clinical Intelligence Platform
 
-> An AI-powered lab report analysis system that extracts biomarkers from uploaded PDFs, performs multi-engine health risk scoring, and generates comprehensive patient health summaries.
+> Research-oriented software for extracting laboratory biomarkers, running analytical engines, and presenting patient-friendly summaries. It is not a medical device and does not provide a diagnosis.
 
----
+## Features
 
-## 📸 Features
+- PDF and image report extraction using OCR and document parsing
+- Configurable biomarker normalization and reference-range rules
+- Personalized baseline and physiological consistency analysis
+- Multi-test risk indicators and report summaries
+- Patient and staff roles with API-side record authorization
+- React frontend, FastAPI backend, and SQLAlchemy persistence
 
-- 🔬 **Multi-Engine OCR** — Extracts biomarker values from PDF lab reports automatically
-- 🧠 **20+ Disease Risk Detection** — Detects risks for Diabetes, Heart Disease, Liver Disease, Thyroid, Gout, Pancreatitis, Sepsis, Cancer markers, and more
-- 📊 **Personalized Baseline Engine** — Tracks deviations from your personal historical averages
-- ⚠️ **Physiological Consistency Engine** — Cross-checks lab values for plausibility
-- 📈 **Trend Analysis** — Detects sudden shifts (≥15% variance) between reports
-- 👥 **Multi-patient Dashboard** — Manage multiple patient profiles
-- 🔐 **Secure Auth** — JWT-based login with bcrypt password hashing
-
----
-
-## 🖥️ Tech Stack
+## Tech stack
 
 | Layer | Technology |
-|-------|-----------|
-| Frontend | React 18, Vite, Tailwind CSS |
+|---|---|
+| Frontend | React, Vite, Tailwind CSS |
 | Backend | Python 3.11, FastAPI, SQLAlchemy |
-| Database | SQLite (auto-created on first run) |
-| OCR | Tesseract + EasyOCR + pdfplumber |
-| Auth | JWT Tokens + bcrypt |
+| Database | SQLite for local development; PostgreSQL for Docker deployment |
+| OCR | Tesseract, EasyOCR, pdfplumber |
+| Authentication | JWT and bcrypt |
 
----
+## Local setup (Windows)
 
-## 🚀 Quick Start (For Friends — No Experience Needed!)
+1. Install Python 3.11+ and Node.js LTS.
+2. Run `setup.bat` from the repository root.
+3. Open `http://localhost:5173`.
 
-### ✅ Prerequisites — Install These First
+The setup script creates a local development `.env` with a randomly generated JWT signing key, applies migrations, installs frontend dependencies, and starts the services. Existing `.env` files are not overwritten.
 
-You only need to install **2 things** before running the app:
+To start the application later, run `start.bat`.
 
-#### 1. Python 3.11+
-1. Go to 👉 **https://www.python.org/downloads/**
-2. Click **"Download Python"** (the big yellow button)
-3. Run the installer
-4. ⚠️ **IMPORTANT**: Check ✅ **"Add Python to PATH"** during installation
-5. Click Install Now
+## Account roles
 
-#### 2. Node.js (LTS version)
-1. Go to 👉 **https://nodejs.org/**
-2. Click **"Download LTS"** (the recommended version)
-3. Run the installer with all **default settings** (just keep clicking Next)
+- Public registration creates a **patient** account only.
+- Patients can view and manage only their own patient record and reports.
+- Staff roles (`clinician`, `researcher`, `admin`) are not self-selectable. An operator must provision staff accounts after database migrations.
 
----
+From the `backend` directory, set these environment variables and run the provisioning command:
 
-### ▶️ Running the App
-
-After installing Python and Node.js:
-
-1. **Download or clone this project:**
-   ```
-   Click the green "Code" button on GitHub → "Download ZIP" → Extract the folder
-   ```
-   OR if you have Git:
-   ```bash
-   git clone https://github.com/YOUR_USERNAME/healthrisk-ai.git
-   cd healthrisk-ai
-   ```
-
-2. **Double-click `setup.bat`** inside the project folder
-
-   > The script will automatically:
-   > - ✅ Install all Python packages
-   > - ✅ Install all frontend packages
-   > - ✅ Create the database
-   > - ✅ Start the backend server
-   > - ✅ Start the frontend server
-   > - ✅ Open the app in your browser
-
-3. **The app will open automatically at:** `http://localhost:5173`
-
----
-
-### 🔄 Starting the App Again (Next Time)
-
-After the first setup, just double-click **`start.bat`** to launch the app instantly.
-
----
-
-### 🛑 Stopping the App
-
-Close the two black terminal windows labeled:
-- `HealthRisk AI — Backend Server`
-- `HealthRisk AI — Frontend Server`
-
----
-
-## 📁 Project Structure
-
-```
-healthrisk-ai/
-│
-├── setup.bat              ← 🟢 Double-click this to install & run (first time)
-├── start.bat              ← 🟢 Double-click this to run (after first setup)
-│
-├── backend/               ← Python FastAPI server
-│   ├── app/
-│   │   ├── api/           ← REST API endpoints
-│   │   ├── engines/       ← Risk, Baseline, Consistency engines
-│   │   ├── extraction/    ← PDF/OCR processing pipeline
-│   │   ├── models/        ← Database models
-│   │   ├── rules/         ← Disease rules (YAML config files)
-│   │   │   ├── biomarkers.yaml         ← Reference ranges
-│   │   │   ├── risk_rules.yaml         ← 24 disease risk categories
-│   │   │   └── normalization_map.yaml  ← Biomarker alias mappings
-│   │   └── services/      ← Business logic
-│   └── requirements.txt   ← Python dependencies
-│
-├── frontend/              ← React web app
-│   ├── src/
-│   │   ├── pages/         ← Dashboard, Upload, Summary, Risk pages
-│   │   ├── components/    ← Reusable UI components
-│   │   └── services/      ← API calls
-│   └── package.json       ← Node dependencies
-│
-└── .env.example           ← Environment config template
+```powershell
+$env:STAFF_EMAIL = "clinician@example.com"
+$env:STAFF_FULL_NAME = "Clinical Staff"
+$env:STAFF_PASSWORD = "use-a-unique-password-of-12-or-more-characters"
+$env:STAFF_ROLE = "clinician"
+python -m scripts.provision_staff_user
 ```
 
----
+Do not use the example password. Use a unique secret and avoid storing it in source control or shared shell history.
 
-## 🔐 Default Login
+## Docker deployment
 
-When you first open the app, register a new account on the Login page.
+1. Copy `.env.example` to `.env`.
+2. Replace the database password and JWT signing key with unique, strong values.
+3. Set `ENVIRONMENT=production`, `DEBUG=false`, and the exact frontend origin in `CORS_ORIGINS`.
+4. Run `docker compose up --build`.
 
-> If the backend shows an error on first run, wait 5 seconds and refresh the page. The database is being initialized.
+Compose intentionally refuses to start when the required secrets are absent. It runs migrations but does not create a default staff account or automatically load synthetic patient data.
 
----
+## Developer commands
 
-## ❓ Troubleshooting
-
-| Problem | Solution |
-|---------|----------|
-| `'python' is not recognized` | Re-install Python and check **"Add to PATH"** ✅ |
-| `'node' is not recognized` | Re-install Node.js with default settings |
-| App doesn't open in browser | Manually go to `http://localhost:5173` |
-| Backend error on first run | Wait 5 seconds and refresh the page |
-| Port already in use | Close other terminal windows and try again |
-
----
-
-## 👥 For Developers
+Backend (from `backend`):
 
 ```bash
-# Backend (from /backend folder)
 python -m venv venv
-venv\Scripts\activate        # Windows
+# Windows: venv\\Scripts\\activate
 pip install -r requirements.txt
+pip install -r requirements-dev.txt
 alembic upgrade head
+pytest -q
 uvicorn app.main:app --reload --port 8000
-
-# Frontend (from /frontend folder)
-npm install
-npm run dev
 ```
 
-API docs available at: **http://127.0.0.1:8000/docs**
+Frontend (from `frontend`):
 
----
+```bash
+npm install
+npm run dev
+npm run build
+```
 
-## ⚠️ Disclaimer
+API documentation is available at `http://127.0.0.1:8000/docs` while the backend is running.
 
-This tool is for **educational and research purposes only**. It is **not a medical device** and should not replace professional medical diagnosis or treatment. Always consult a qualified healthcare professional for medical advice.
+## Project structure
 
----
+```
+backend/
+  app/
+    api/          REST routes
+    core/         configuration, security, authorization
+    engines/      baseline, consistency, and risk engines
+    extraction/   document validation and OCR pipeline
+    models/       SQLAlchemy models
+    repositories/ data access
+    services/     business workflows
+  scripts/        operator provisioning utilities
+  tests/          unit and integration tests
+frontend/
+  src/            React application
+docs/             architecture and security documentation
+```
 
-*Built with ❤️ using FastAPI + React*
+## Limitations and disclaimer
+
+This software is for academic and research use. Automated extraction, reference-range interpretation, and risk indicators require validation against appropriately annotated clinical datasets and review by qualified clinicians before any real-world clinical use. Outputs are not diagnoses and must not be used as the sole basis for medical decisions.
